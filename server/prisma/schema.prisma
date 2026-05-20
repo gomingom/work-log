@@ -1,0 +1,40 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum WorkLogStatus {
+  holiday
+  workday
+  core_leave
+  leave
+  am_half_leave
+  pm_half_leave
+  holiday_work
+}
+
+/// Daily work log row; date is ISO `YYYY-MM-DD`. Times are `HH:mm` when status is workday.
+model WorkLog {
+  id        String         @id @default(cuid())
+  date      String         @unique
+  status    WorkLogStatus?
+  startTime String?
+  endTime   String?
+
+  @@map("work_logs")
+}
+
+model User {
+  id        String         @id @default(cuid())
+  leaveDays Int            @default(0)
+
+  @@map("users")
+}
