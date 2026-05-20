@@ -10,6 +10,7 @@ const CLIENT_TO_DB: Record<string, WorkLogStatus> = {
   half_leave_pm: WorkLogStatus.pm_half_leave,
   core_leave: WorkLogStatus.core_leave,
   holiday_work: WorkLogStatus.holiday_work,
+  bereavement_leave: WorkLogStatus.bereavement_leave,
 };
 
 const DB_TO_CLIENT: Record<WorkLogStatus, string> = {
@@ -20,6 +21,7 @@ const DB_TO_CLIENT: Record<WorkLogStatus, string> = {
   [WorkLogStatus.pm_half_leave]: 'half_leave_pm',
   [WorkLogStatus.core_leave]: 'core_leave',
   [WorkLogStatus.holiday_work]: 'holiday_work',
+  [WorkLogStatus.bereavement_leave]: 'bereavement_leave',
 };
 
 export function clientStatusToDb(status: string): WorkLogStatus {

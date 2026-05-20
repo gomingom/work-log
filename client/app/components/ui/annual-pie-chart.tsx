@@ -12,9 +12,11 @@ export interface AnnualPieSegment {
 
 export interface AnnualPieChartData {
   segments: AnnualPieSegment[];
-  progressVs2000Percent: number;
+  /** 연간 목표 근무시간(시간) — 사용자 설정값 */
+  targetWorkHours: number;
+  progressPercent: number;
   /** 미래 달 조회 시: 누적 실근무 + 예상(계획) 근무 기준 달성율 */
-  projectedProgressVs2000Percent?: number;
+  projectedProgressPercent?: number;
   exceedsTarget: boolean;
 }
 
@@ -35,10 +37,14 @@ const formatMinutesToHourText = (minutes: number): string => {
   return `${hour}시간 ${String(minute).padStart(2, "0")}분`;
 };
 
+const formatTargetHours = (hours: number): string =>
+  `${Math.max(0, Math.trunc(hours)).toLocaleString("ko-KR")}h`;
+
 export function AnnualPieChart({ currentYear, data }: AnnualPieChartProps) {
   const showProjected =
-    data.projectedProgressVs2000Percent !== undefined &&
-    data.projectedProgressVs2000Percent !== data.progressVs2000Percent;
+    data.projectedProgressPercent !== undefined &&
+    data.projectedProgressPercent !== data.progressPercent;
+  const targetHoursLabel = formatTargetHours(data.targetWorkHours);
 
   return (
     <Card className="h-full p-4">
@@ -90,8 +96,8 @@ export function AnnualPieChart({ currentYear, data }: AnnualPieChartProps) {
                       </div>
                     ) : row.name === "잔여 시간" ? (
                       <div className="mt-0.5 text-muted-foreground">
-                        목표 2,000h까지 {formatMinutesToHourText(row.value)}{" "}
-                        남음
+                        목표 {targetHoursLabel}까지{" "}
+                        {formatMinutesToHourText(row.value)} 남음
                       </div>
                     ) : row.name === "목표 대비 미기록" ? (
                       <div className="mt-0.5 text-muted-foreground">
@@ -143,7 +149,7 @@ export function AnnualPieChart({ currentYear, data }: AnnualPieChartProps) {
                         y={cy + labelOffset}
                         className="fill-foreground text-3xl font-bold"
                       >
-                        {data.progressVs2000Percent}%
+                        {data.progressPercent}%
                       </tspan>
                       {showProjected ? (
                         <tspan
@@ -151,7 +157,7 @@ export function AnnualPieChart({ currentYear, data }: AnnualPieChartProps) {
                           y={cy + 18}
                           className="fill-muted-foreground text-xs"
                         >
-                          예상 {data.projectedProgressVs2000Percent}%
+                          예상 {data.projectedProgressPercent}%
                         </tspan>
                       ) : null}
                     </text>
@@ -163,11 +169,12 @@ export function AnnualPieChart({ currentYear, data }: AnnualPieChartProps) {
         </div>
         <div className="flex flex-col items-center gap-0.3">
           <p className="text-sm text-muted-foreground">
-            목표 2,000시간 대비 누적 근무율
+            목표 {data.targetWorkHours.toLocaleString("ko-KR")}시간 대비 누적
+            근무율
           </p>
           <p className="text-sm text-muted-foreground">
             {showProjected
-              ? "회색은 조회 월까지의 예상 누적 근무"
+              ? "회색은 오늘 이후 예상 근무시간"
               : "월별 색으로 실근무 비중 표시"}
           </p>
         </div>

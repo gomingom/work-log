@@ -14,7 +14,11 @@ export interface LeaveStats {
 interface LeaveInfoProps {
   year: number;
   stats: LeaveStats;
-  onSaveLeaveDays: (leaveDays: number) => Promise<void>;
+  targetWorkHours: number;
+  onSaveSettings: (input: {
+    leaveDays: number;
+    targetWorkHours: number;
+  }) => Promise<void>;
 }
 
 const formatLeaveDays = (days: number): string => {
@@ -32,7 +36,12 @@ function StatRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function LeaveInfo({ year, stats, onSaveLeaveDays }: LeaveInfoProps) {
+export function LeaveInfo({
+  year,
+  stats,
+  targetWorkHours,
+  onSaveSettings,
+}: LeaveInfoProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
@@ -46,7 +55,7 @@ export function LeaveInfo({ year, stats, onSaveLeaveDays }: LeaveInfoProps) {
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
               onClick={() => setSettingsOpen(true)}
-              aria-label="휴가 설정"
+              aria-label="연간 설정"
             >
               <Settings className="size-3.5" />
             </Button>
@@ -71,7 +80,8 @@ export function LeaveInfo({ year, stats, onSaveLeaveDays }: LeaveInfoProps) {
         onOpenChange={setSettingsOpen}
         year={year}
         leaveDays={stats.totalDays}
-        onSave={onSaveLeaveDays}
+        targetWorkHours={targetWorkHours}
+        onSave={onSaveSettings}
       />
     </>
   );

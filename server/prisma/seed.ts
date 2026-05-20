@@ -118,7 +118,7 @@ async function main() {
   try {
     await prisma.user.upsert({
       where: { id: DEFAULT_USER_ID },
-      create: { id: DEFAULT_USER_ID, leaveDays: 18 },
+      create: { id: DEFAULT_USER_ID, leaveDays: 18, targetWorkHours: 2000 },
       update: {},
     });
 

@@ -9,7 +9,11 @@ interface LeaveSettingsDialogProps {
   onOpenChange: (open: boolean) => void;
   year: number;
   leaveDays: number;
-  onSave: (leaveDays: number) => Promise<void>;
+  targetWorkHours: number;
+  onSave: (input: {
+    leaveDays: number;
+    targetWorkHours: number;
+  }) => Promise<void>;
 }
 
 export function LeaveSettingsDialog({
@@ -17,34 +21,44 @@ export function LeaveSettingsDialog({
   onOpenChange,
   year,
   leaveDays,
+  targetWorkHours,
   onSave,
 }: LeaveSettingsDialogProps) {
   const [draftDays, setDraftDays] = useState(String(leaveDays));
+  const [draftTargetHours, setDraftTargetHours] = useState(
+    String(targetWorkHours),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setDraftDays(String(leaveDays));
+    setDraftTargetHours(String(targetWorkHours));
     setError(null);
     setSaving(false);
-  }, [open, leaveDays]);
+  }, [open, leaveDays, targetWorkHours]);
 
   const handleCancel = () => {
     onOpenChange(false);
   };
 
   const handleSave = async () => {
-    const parsed = Number.parseInt(draftDays, 10);
-    if (!Number.isInteger(parsed) || parsed < 0) {
-      setError("0 이상의 정수를 입력해 주세요.");
+    const parsedDays = Number.parseInt(draftDays, 10);
+    if (!Number.isInteger(parsedDays) || parsedDays < 0) {
+      setError("연차 일수는 0 이상의 정수를 입력해 주세요.");
+      return;
+    }
+    const parsedHours = Number.parseInt(draftTargetHours, 10);
+    if (!Number.isInteger(parsedHours) || parsedHours <= 0) {
+      setError("목표 근무시간은 1 이상의 정수를 입력해 주세요.");
       return;
     }
 
     setSaving(true);
     setError(null);
     try {
-      await onSave(parsed);
+      await onSave({ leaveDays: parsedDays, targetWorkHours: parsedHours });
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
@@ -52,6 +66,13 @@ export function LeaveSettingsDialog({
       setSaving(false);
     }
   };
+
+  const inputClassName = cn(
+    "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs",
+    "outline-none transition-[color,box-shadow]",
+    "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+    "disabled:cursor-not-allowed disabled:opacity-50",
+  );
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -72,38 +93,62 @@ export function LeaveSettingsDialog({
           )}
         >
           <DialogPrimitive.Title className="text-base font-semibold text-foreground">
-            휴가 설정
+            연간 설정
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
-            {year}년 연차 및 휴가 관련 설정을 변경합니다.
+            {year}년 연차 및 목표 근무시간을 변경합니다.
           </DialogPrimitive.Description>
 
-          <div className="mt-4 space-y-2">
-            <label
-              htmlFor="leave-days-input"
-              className="text-sm font-medium text-foreground"
-            >
-              연차 일수
-            </label>
-            <input
-              id="leave-days-input"
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={draftDays}
-              onChange={(e) => {
-                setDraftDays(e.target.value);
-                setError(null);
-              }}
-              disabled={saving}
-              className={cn(
-                "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs",
-                "outline-none transition-[color,box-shadow]",
-                "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                "disabled:cursor-not-allowed disabled:opacity-50",
-              )}
-            />
+          <div className="mt-4 space-y-3">
+            <div className="space-y-2">
+              <label
+                htmlFor="leave-days-input"
+                className="text-sm font-medium text-foreground"
+              >
+                연차 일수
+              </label>
+              <input
+                id="leave-days-input"
+                type="number"
+                min={0}
+                step={1}
+                inputMode="numeric"
+                value={draftDays}
+                onChange={(e) => {
+                  setDraftDays(e.target.value);
+                  setError(null);
+                }}
+                disabled={saving}
+                className={inputClassName}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="target-work-hours-input"
+                className="text-sm font-medium text-foreground"
+              >
+                연간 목표 근무시간 (시간)
+              </label>
+              <input
+                id="target-work-hours-input"
+                type="number"
+                min={1}
+                step={1}
+                inputMode="numeric"
+                value={draftTargetHours}
+                onChange={(e) => {
+                  setDraftTargetHours(e.target.value);
+                  setError(null);
+                }}
+                disabled={saving}
+                className={inputClassName}
+              />
+              <p className="text-xs text-muted-foreground">
+                파이 차트와 연간 진행률 계산의 기준 시간입니다.
+              </p>
+            </div>
+
             {error ? (
               <p className="text-sm text-destructive" role="alert">
                 {error}

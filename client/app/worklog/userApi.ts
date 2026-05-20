@@ -1,7 +1,13 @@
 import { WORKLOG_API_BASE_URL } from "./worklogApi";
 
-export interface UserLeaveResponse {
+export interface UserSettingsResponse {
   leaveDays: number;
+  targetWorkHours: number;
+}
+
+export interface UpdateUserSettingsPayload {
+  leaveDays?: number;
+  targetWorkHours?: number;
 }
 
 async function parseJsonResponse(res: Response): Promise<unknown> {
@@ -25,33 +31,46 @@ function userApiError(res: Response, payload: unknown): Error {
   return new Error(message);
 }
 
-function normalizeUserLeave(payload: unknown): UserLeaveResponse | null {
+function normalizeUserSettings(
+  payload: unknown,
+): UserSettingsResponse | null {
   if (!payload || typeof payload !== "object") return null;
   const leaveDays = (payload as { leaveDays?: unknown }).leaveDays;
+  const targetWorkHours = (payload as { targetWorkHours?: unknown })
+    .targetWorkHours;
   if (typeof leaveDays !== "number" || !Number.isFinite(leaveDays)) return null;
-  return { leaveDays: Math.max(0, Math.trunc(leaveDays)) };
+  if (
+    typeof targetWorkHours !== "number" ||
+    !Number.isFinite(targetWorkHours)
+  ) {
+    return null;
+  }
+  return {
+    leaveDays: Math.max(0, Math.trunc(leaveDays)),
+    targetWorkHours: Math.max(1, Math.trunc(targetWorkHours)),
+  };
 }
 
-export async function fetchDefaultUserLeave(): Promise<UserLeaveResponse> {
+export async function fetchDefaultUserSettings(): Promise<UserSettingsResponse> {
   const res = await fetch(`${WORKLOG_API_BASE_URL}/users/default`);
   const payload = await parseJsonResponse(res);
   if (!res.ok) throw userApiError(res, payload);
-  const data = normalizeUserLeave(payload);
+  const data = normalizeUserSettings(payload);
   if (!data) throw new Error("서버 응답 형식이 올바르지 않습니다.");
   return data;
 }
 
-export async function updateDefaultUserLeave(
-  leaveDays: number,
-): Promise<UserLeaveResponse> {
+export async function updateDefaultUserSettings(
+  payload: UpdateUserSettingsPayload,
+): Promise<UserSettingsResponse> {
   const res = await fetch(`${WORKLOG_API_BASE_URL}/users/default`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ leaveDays }),
+    body: JSON.stringify(payload),
   });
-  const payload = await parseJsonResponse(res);
-  if (!res.ok) throw userApiError(res, payload);
-  const data = normalizeUserLeave(payload);
+  const responsePayload = await parseJsonResponse(res);
+  if (!res.ok) throw userApiError(res, responsePayload);
+  const data = normalizeUserSettings(responsePayload);
   if (!data) throw new Error("서버 응답 형식이 올바르지 않습니다.");
   return data;
 }

@@ -1,3 +1,5 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import type { DateStatus } from "./dateType";
@@ -24,6 +26,8 @@ interface SelectionToolsPanelProps {
   anchorRect: TimePickerAnchorRect | null;
 }
 
+const VIEWPORT_GAP = 8;
+
 export function SelectionToolsPanel({
   selectedDateKeys,
   selectionPanelTab,
@@ -36,21 +40,63 @@ export function SelectionToolsPanel({
   onApplyStatusBulk,
   anchorRect,
 }: SelectionToolsPanelProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window !== "undefined" ? window.innerHeight : 0,
+  );
+
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const update = () => setPanelHeight(el.offsetHeight);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [anchorRect, selectionPanelTab, selectedDateKeys.length]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   if (selectedDateKeys.length === 0) return null;
 
-  const panelStyle = anchorRect
-    ? ({
+  const computeAnchoredTop = (): number => {
+    if (!anchorRect) return 0;
+    let top = anchorRect.top;
+    if (panelHeight > 0 && viewportHeight > 0) {
+      if (top + panelHeight > viewportHeight - VIEWPORT_GAP) {
+        top = viewportHeight - panelHeight - VIEWPORT_GAP;
+      }
+      if (top < VIEWPORT_GAP) top = VIEWPORT_GAP;
+    }
+    return top;
+  };
+
+  const panelStyle: CSSProperties | undefined = anchorRect
+    ? {
         position: "fixed",
-        top: anchorRect.top,
+        top: computeAnchoredTop(),
         left: anchorRect.right + 10,
         width: "min(28rem, calc(100vw - 1.5rem))",
+        maxHeight: `calc(100vh - ${VIEWPORT_GAP * 2}px)`,
+        overflowY: "auto",
         zIndex: 40,
-      } as const)
+      }
     : undefined;
 
   return (
     <div
-      className="mt-8 rounded-lg border bg-card text-card-foreground shadow-sm"
+      ref={panelRef}
+      className={cn(
+        "rounded-lg border bg-card text-card-foreground shadow-sm",
+        !anchorRect && "mt-8",
+      )}
       style={panelStyle}
     >
       <div

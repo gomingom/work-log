@@ -49,7 +49,10 @@ import {
   WORKLOG_API_BASE_URL,
   type WorkLogRow,
 } from "./worklogApi";
-import { fetchDefaultUserLeave, updateDefaultUserLeave } from "./userApi";
+import {
+  fetchDefaultUserSettings,
+  updateDefaultUserSettings,
+} from "./userApi";
 
 export interface WorkLogApiItem {
   date: string;
@@ -133,8 +136,8 @@ const getDayWorkMinutesFromTimes = (
   return grossMinutes - getLunchBreakOverlapMinutes(startM, endM);
 };
 
-/** 연간 목표 근무시간(분) — 파이 차트·중앙 진행률 기준 */
-const YEAR_TARGET_WORK_MINUTES = 2000 * 60;
+/** API 로드 전·실패 시 사용하는 기본 연간 목표 근무시간(시간) — 파이 차트·중앙 진행률 기준 */
+const DEFAULT_TARGET_WORK_HOURS = 2000;
 
 /** API 로드 전·실패 시 사용하는 기본 연차 일수 */
 const DEFAULT_TOTAL_LEAVE_DAYS = 18;
@@ -200,9 +203,10 @@ const formatDecimalHoursFromMinutes = (minutes: number): string =>
 const getDisplayedDayWorkMinutes = (day: CalendarDayItem): number | null =>
   getDayWorkMinutesFromTimes(day.status, day.startTime, day.endTime);
 
-/** 당일 8시간 대비 초과(분). 연차 −8h, 코어타임 −4h, 근무일은 실제 근무 −8h */
+/** 당일 8시간 대비 초과(분). 연차·근조휴가 −8h, 코어타임 −4h, 근무일은 실제 근무 −8h */
 const getDayOvertimeMinutes = (day: CalendarDayItem): number | null => {
-  if (day.status === "annual_leave") return -DAILY_TARGET_MINUTES;
+  if (day.status === "annual_leave" || day.status === "bereavement_leave")
+    return -DAILY_TARGET_MINUTES;
   if (day.status === "core_leave") return -HALF_LEAVE_TARGET_MINUTES;
   const wm = getDisplayedDayWorkMinutes(day);
   if (wm === null) return null;
@@ -268,15 +272,21 @@ const MONTH_STAT_OFF_STATUSES: DateStatus[] = [
   "annual_leave",
   "core_leave",
   "holiday",
+  "bereavement_leave",
 ];
 
-/** 월간 기준근무일: 공휴일만 제외(연차·코어타임 연차는 기준일에 포함) */
-const MONTH_TARGET_OFF_STATUSES: DateStatus[] = ["holiday"];
+/**
+ * 월간 기준근무일에서 제외할 상태:
+ * 공휴일과 근조휴가는 회사가 보장하는 비근무일이므로 기준일에서 제외.
+ * 연차·코어타임 연차는 개인 휴가 사용이므로 기준일에 포함.
+ */
+const MONTH_TARGET_OFF_STATUSES: DateStatus[] = ["holiday", "bereavement_leave"];
 
 const WEEKDAY_OFF_DAY_LABELS: Partial<Record<DateStatus, string>> = {
   annual_leave: "연차",
   core_leave: "코어타임연차",
   holiday: "공휴일",
+  bereavement_leave: "근조휴가",
 };
 
 const HALF_LEAVE_DATE_LABELS: Partial<Record<DateStatus, string>> = {
@@ -324,6 +334,11 @@ export function Worklog() {
       color: "",
       bgColor: "",
     },
+    bereavement_leave: {
+      label: "근조휴가",
+      color: "text-slate-700",
+      bgColor: "bg-slate-100",
+    },
   };
   const [selectedDay, setSelectedDay] = useState<Record<string, Date>>({});
   const [workLogsMap, setWorkLogsMap] = useState<
@@ -331,6 +346,9 @@ export function Worklog() {
   >({});
   const [totalLeaveDays, setTotalLeaveDays] = useState(
     DEFAULT_TOTAL_LEAVE_DAYS,
+  );
+  const [targetWorkHours, setTargetWorkHours] = useState(
+    DEFAULT_TARGET_WORK_HOURS,
   );
   const [timePicker, setTimePicker] = useState<{
     title: string;
@@ -357,10 +375,14 @@ export function Worklog() {
     const ac = new AbortController();
     void (async () => {
       try {
-        const { leaveDays } = await fetchDefaultUserLeave();
-        if (!ac.signal.aborted) setTotalLeaveDays(leaveDays);
+        const settings = await fetchDefaultUserSettings();
+        if (ac.signal.aborted) return;
+        setTotalLeaveDays(settings.leaveDays);
+        setTargetWorkHours(settings.targetWorkHours);
       } catch {
-        if (!ac.signal.aborted) setTotalLeaveDays(DEFAULT_TOTAL_LEAVE_DAYS);
+        if (ac.signal.aborted) return;
+        setTotalLeaveDays(DEFAULT_TOTAL_LEAVE_DAYS);
+        setTargetWorkHours(DEFAULT_TARGET_WORK_HOURS);
       }
     })();
     return () => ac.abort();
@@ -544,12 +566,17 @@ export function Worklog() {
     };
   }, [workLogsMap, calendarYear, totalLeaveDays]);
 
-  const handleSaveLeaveDays = useCallback(async (leaveDays: number) => {
-    const { leaveDays: saved } = await updateDefaultUserLeave(leaveDays);
-    setTotalLeaveDays(saved);
-  }, []);
+  const handleSaveUserSettings = useCallback(
+    async (input: { leaveDays: number; targetWorkHours: number }) => {
+      const saved = await updateDefaultUserSettings(input);
+      setTotalLeaveDays(saved.leaveDays);
+      setTargetWorkHours(saved.targetWorkHours);
+    },
+    [],
+  );
 
   const yearAnnualPie = useMemo(() => {
+    const yearTargetWorkMinutes = targetWorkHours * 60;
     const today = startOfDay(new Date());
     const todayYear = today.getFullYear();
     const yStart = startOfYear(today);
@@ -580,17 +607,10 @@ export function Worklog() {
     );
     const actualTotalMinutes = monthlyMinutesFloored.reduce((s, m) => s + m, 0);
 
-    const viewMonthStart = startOfMonth(currentMonth);
-    const isViewingFutureMonth =
-      calendarYear > todayYear ||
-      (calendarYear === todayYear &&
-        isAfter(viewMonthStart, startOfMonth(today)));
-
     const projectedMonthlyMinutes = Array.from({ length: 12 }, () => 0);
-    if (isViewingFutureMonth && calendarYear === todayYear) {
+    if (calendarYear === todayYear) {
       const currentMonthIndex = today.getMonth();
-      const lastProjectedMonth = currentMonth.getMonth();
-      for (let i = currentMonthIndex; i <= lastProjectedMonth; i++) {
+      for (let i = currentMonthIndex; i <= 11; i++) {
         projectedMonthlyMinutes[i] =
           i === currentMonthIndex
             ? computePlannedMonthMinutes(calendarYear, i, workLogsMap, {
@@ -605,7 +625,7 @@ export function Worklog() {
       0,
     );
     const chartTotalMinutes = actualTotalMinutes + projectedTotalMinutes;
-    const exceedsTarget = chartTotalMinutes > YEAR_TARGET_WORK_MINUTES;
+    const exceedsTarget = chartTotalMinutes > yearTargetWorkMinutes;
 
     type Segment = {
       name: string;
@@ -627,22 +647,20 @@ export function Worklog() {
       });
     }
 
-    if (isViewingFutureMonth) {
-      for (let i = 0; i < 12; i++) {
-        const m = projectedMonthlyMinutes[i];
-        if (m <= 0) continue;
-        segments.push({
-          name: `${i + 1}월`,
-          value: exceedsTarget ? (m / chartTotalMinutes) * 100 : m,
-          minutes: m,
-          fill: YEAR_PROJECTED_PIE_FILL,
-          segmentKind: "projected",
-        });
-      }
+    for (let i = 0; i < 12; i++) {
+      const m = projectedMonthlyMinutes[i];
+      if (m <= 0) continue;
+      segments.push({
+        name: `${i + 1}월`,
+        value: exceedsTarget ? (m / chartTotalMinutes) * 100 : m,
+        minutes: m,
+        fill: YEAR_PROJECTED_PIE_FILL,
+        segmentKind: "projected",
+      });
     }
 
     if (!exceedsTarget) {
-      const remainder = YEAR_TARGET_WORK_MINUTES - chartTotalMinutes;
+      const remainder = yearTargetWorkMinutes - chartTotalMinutes;
       if (remainder > 0) {
         segments.push({
           name: "잔여 시간",
@@ -654,27 +672,29 @@ export function Worklog() {
       if (segments.length === 0) {
         segments.push({
           name: "목표 대비 미기록",
-          value: YEAR_TARGET_WORK_MINUTES,
+          value: yearTargetWorkMinutes,
           fill: "hsl(var(--muted))",
           segmentKind: "filler",
         });
       }
     }
 
-    const progressVs2000Percent = Math.floor(
-      (actualTotalMinutes / YEAR_TARGET_WORK_MINUTES) * 100,
+    const progressPercent = Math.floor(
+      (actualTotalMinutes / yearTargetWorkMinutes) * 100,
     );
-    const projectedProgressVs2000Percent = isViewingFutureMonth
-      ? Math.floor((chartTotalMinutes / YEAR_TARGET_WORK_MINUTES) * 100)
-      : undefined;
+    const projectedProgressPercent =
+      projectedTotalMinutes > 0
+        ? Math.floor((chartTotalMinutes / yearTargetWorkMinutes) * 100)
+        : undefined;
 
     return {
       segments,
-      progressVs2000Percent,
-      projectedProgressVs2000Percent,
+      targetWorkHours,
+      progressPercent,
+      projectedProgressPercent,
       exceedsTarget,
     };
-  }, [workLogsMap, currentMonth, calendarYear]);
+  }, [workLogsMap, currentMonth, calendarYear, targetWorkHours]);
 
   const monthDayCumulativeMinutes = useMemo(() => {
     const monthDays = calendarData
@@ -780,6 +800,7 @@ export function Worklog() {
       case "half_leave_am":
       case "half_leave_pm":
       case "core_leave":
+      case "bereavement_leave":
         return !day.isWeekend && day.status === "workday";
       default:
         return false;
@@ -844,9 +865,12 @@ export function Worklog() {
   /** 선택된 날짜 중 출·퇴 시간 수정 가능한 날짜만 */
   const bulkTimeEligibleKeys = selectedDateKeys.filter((key) => {
     const d = resolveCalendarDayItem(key);
-    const isOffDay = ["annual_leave", "holiday", "core_leave"].includes(
-      d.status,
-    );
+    const isOffDay = [
+      "annual_leave",
+      "holiday",
+      "core_leave",
+      "bereavement_leave",
+    ].includes(d.status);
     return !isOffDay && !d.isWeekend;
   });
 
@@ -906,7 +930,24 @@ export function Worklog() {
     { key: "core_leave", label: "🏖️코어타임" },
     { key: "half_leave_am", label: "🌇 오전반차" },
     { key: "half_leave_pm", label: "🌆 오후반차" },
+    { key: "bereavement_leave", label: "🕯️ 근조휴가" },
   ];
+
+  const LEAVE_STATUSES: DateStatus[] = [
+    "annual_leave",
+    "core_leave",
+    "half_leave_am",
+    "half_leave_pm",
+    "bereavement_leave",
+  ];
+  const isLeaveLikeStatus = (status: DateStatus) =>
+    LEAVE_STATUSES.includes(status);
+  const showIfLeaveAction =
+    (key: DateStatus) =>
+    (day: CalendarDayItem): boolean =>
+      !day.isWeekend &&
+      day.status !== key &&
+      (day.status === "workday" || isLeaveLikeStatus(day.status));
 
   const CONTEXT_MENU_ACTIONS: StatusAction[] = [
     {
@@ -922,22 +963,27 @@ export function Worklog() {
     {
       key: "annual_leave",
       label: "🏝️ 연차",
-      showIf: (day) => !day.isWeekend && day.status === "workday",
+      showIf: showIfLeaveAction("annual_leave"),
     },
     {
       key: "core_leave",
       label: "🏖️코어타임",
-      showIf: (day) => !day.isWeekend && day.status === "workday",
+      showIf: showIfLeaveAction("core_leave"),
     },
     {
       key: "half_leave_am",
       label: "🌇 오전반차",
-      showIf: (day) => !day.isWeekend && day.status === "workday",
+      showIf: showIfLeaveAction("half_leave_am"),
     },
     {
       key: "half_leave_pm",
       label: "🌆 오후반차",
-      showIf: (day) => !day.isWeekend && day.status === "workday",
+      showIf: showIfLeaveAction("half_leave_pm"),
+    },
+    {
+      key: "bereavement_leave",
+      label: "🕯️ 근조휴가",
+      showIf: showIfLeaveAction("bereavement_leave"),
     },
   ];
   return (
@@ -947,7 +993,8 @@ export function Worklog() {
           <LeaveInfo
             year={calendarYear}
             stats={leaveStats}
-            onSaveLeaveDays={handleSaveLeaveDays}
+            targetWorkHours={targetWorkHours}
+            onSaveSettings={handleSaveUserSettings}
           />
         </aside>
         <aside className="mb-6 space-y-4 lg:absolute lg:left-full lg:ml-6 lg:top-0 lg:mb-0 lg:w-72 pt-25">
@@ -993,9 +1040,12 @@ export function Worklog() {
             const key = format(day.date, "dd");
             const ui =
               STATUS_CONFIG[day.status !== undefined ? day.status : "workday"];
-            const isOffDay = ["annual_leave", "holiday", "core_leave"].includes(
-              day.status,
-            );
+            const isOffDay = [
+              "annual_leave",
+              "holiday",
+              "core_leave",
+              "bereavement_leave",
+            ].includes(day.status);
             const isWorkdayVisible = !isOffDay && !day.isWeekend;
             const isHalfLeave = isHalfLeaveStatus(day.status);
             const halfLeaveDateLabel = HALF_LEAVE_DATE_LABELS[day.status];
@@ -1003,7 +1053,8 @@ export function Worklog() {
               isWorkdayVisible ||
               isHalfLeave ||
               day.status === "annual_leave" ||
-              day.status === "core_leave";
+              day.status === "core_leave" ||
+              day.status === "bereavement_leave";
             const dayWorkMinutes = getDisplayedDayWorkMinutes(day);
             const dayWorkLabel =
               dayWorkMinutes === null

@@ -5,7 +5,8 @@ export type DateStatus =
   | "half_leave_am"
   | "half_leave_pm"
   | "core_leave"
-  | "holiday_work";
+  | "holiday_work"
+  | "bereavement_leave";
 
 interface DayDate {
   date: Date;

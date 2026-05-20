@@ -1,0 +1,3 @@
+-- Add `bereavement_leave` to WorkLogStatus enum.
+-- SQLite stores enums as TEXT, so no schema-level change is required;
+-- this migration exists to track the Prisma schema enum addition.

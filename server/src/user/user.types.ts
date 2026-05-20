@@ -1,3 +1,4 @@
-export interface PatchUserLeaveBody {
-  leaveDays: number;
+export interface PatchUserSettingsBody {
+  leaveDays?: number;
+  targetWorkHours?: number;
 }
